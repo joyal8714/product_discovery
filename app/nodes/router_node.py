@@ -32,8 +32,7 @@ def route_decision(state):
     if "GUARDRAIL" in intent:
         return "response"
     elif "COMPARE" in intent:
-        if state.get("search_results"):
-            return "response"
+        # A new comparison request should search the web for new comparison data
         return "search"
     elif "SHOP" in intent:
         return "clarify"

@@ -7,15 +7,20 @@ def product_format_node(state):
 
     for item in results[:5]:
         # Extract domain name as source retailer
-        domain = urlparse(item.get("url", "")).netloc.replace("www.", "")
-        formatted.append({
-            "title": item.get("title", "Unknown Product"),
+        domain = item.get('url', '').split('/')[2] if 'url' in item else 'Unknown'
+        
+        # Clean and truncate long Tavily scraped content
+        raw_snippet = item.get('content', '')[:120].strip() + ("..." if len(item.get('content', '')) > 120 else "")
+
+        formatted_product = {
+            "title": item.get("title", "Product"),
             "price": "Visit retailer for price",
-            "link": item.get("url", ""),
+            "link": item.get("url"),
             "source": domain,
-            "snippet": item.get("content", ""),
-            "image": item.get("image", ""),
-        })
+            "snippet": raw_snippet,
+            "image": item.get("image")
+        }
+        formatted.append(formatted_product)
 
     return {
         "search_results": formatted

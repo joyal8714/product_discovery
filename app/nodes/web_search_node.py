@@ -10,13 +10,17 @@ def web_search_node(state):
     if state.get('metal'):
         parts.append(state['metal'])
 
-    # Add the core product from the user's query
-    parts.append(state['query'])
+    # Add the core product extracted by the LLM instead of the whole paragraph
+    parts.append(state.get('core_product', 'jewelry'))
 
     if state.get('budget'):
-        parts.append(f"under {state['budget']}")
-    if state.get('occasion'):
-        parts.append(f"for {state['occasion']}")
+        # Only inject budget to the literal search if it's the highly SEO-optimized "under X" string
+        if "under " in state['budget'].lower():
+            parts.append(state['budget'])
+            
+    # Do NOT inject occasion (like "for wedding" or "for party") directly into the keyword string
+    # because it ruins matches on literal e-commerce category pages (e.g., "Diamond Necklaces").
+    # The AI filtration_node already filters by occasion robustly!
 
     parts.append("jewelry online shop")
 
@@ -27,7 +31,9 @@ def web_search_node(state):
         "harrywinston.com", "bulgari.com", "graff.com", "davidyurman.com",
         "mikimoto.com", "chopard.com", "boucheron.com", "gia.edu",
         "morganjewelers.com", "brillianteers.com", "macys.com", "nordstrom.com",
-        "helzberg.com", "saksfifthavenue.com"
+        "helzberg.com", "saksfifthavenue.com",
+        "tanishq.co.in", "bluestone.com", "caratlane.com", 
+        "miabytanishq.com", "kalyanjewellers.net", "malabargoldanddiamonds.com", "giva.co"
     ]
 
     query = " ".join(parts)
@@ -35,7 +41,7 @@ def web_search_node(state):
     
     # Do not show native product cards if a comparison table is requested
     show_cards = True
-    if any(word in query.lower() for word in ["compare", "vs", "which is cheaper", "value"]):
+    if any(word in state.get('query', '').lower() for word in ["compare", "vs", "which is cheaper", "value", "difference", "comparisan"]):
         show_cards = False
         
     return {

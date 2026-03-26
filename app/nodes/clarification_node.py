@@ -11,8 +11,11 @@ def clarification_node(state):
     if image_data:
         extraction_prompt = f"""You are a jewelry shopping assistant. The user uploaded an image.
 Analyze the image AND the query to extract the following preferences.
-Return ONLY a JSON object with these keys: "budget", "metal", "stone", "occasion".
+Return ONLY a JSON object with these keys: "core_product", "budget", "metal", "stone", "occasion".
 If a preference is not mentioned or not visible, set its value to null.
+
+CRITICAL RULE FOR BUDGET: If the user provides a budget number without a currency (e.g., $, ₹, USD, INR), you MUST set "budget" to null.
+CRITICAL RULE FOR CORE PRODUCT: Extract the exact type of jewelry (e.g., "ring", "necklace", "bangles", "earrings", "bracelet"). Correct any spelling mistakes (e.g., "bankels" -> "bangles").
 
 Based on the image, guess the metal (e.g., gold, silver, platinum, rose gold) and the stone (e.g., diamond, emerald, ruby, sapphire) if applicable.
 
@@ -25,13 +28,18 @@ Return ONLY the JSON object, no other text."""
             extraction = "{}"
     else:
         extraction_prompt = f"""You are a jewelry shopping assistant. Extract the following preferences from the user's query.
-Return ONLY a JSON object with these keys: "budget", "metal", "stone", "occasion".
+Return ONLY a JSON object with these keys: "core_product", "budget", "metal", "stone", "occasion".
 If a preference is not mentioned, set its value to null.
 
+CRITICAL RULE FOR BUDGET: If the user provides a budget number but NEVER specifies the currency (like $, ₹, USD, INR, Rupees), you MUST set "budget" to null so we can ask them for it explicitly.
+CRITICAL RULE FOR CORE PRODUCT: Extract the exact type of jewelry (e.g., "ring", "necklace", "bangles", "earrings"). 
+CRITICAL RULE FOR TYPOS: Aggressively and automatically correct ALL spelling mistakes in any field (e.g., "bankels" -> "bangles", "stome" -> "stone", "dimond" -> "diamond", "neckless" -> "necklace").
+
 Examples:
-- "gold ring under 50000" → {{"budget": "50000", "metal": "gold", "stone": null, "occasion": null}}
-- "diamond necklace for wedding" → {{"budget": null, "metal": null, "stone": "diamond", "occasion": "wedding"}}
-- "I want to buy a necklace" → {{"budget": null, "metal": null, "stone": null, "occasion": null}}
+- "gold ring under 50000" → {{"core_product": "ring", "budget": null, "metal": "gold", "stone": null, "occasion": null}}
+- "gold ring under 50000 inr" → {{"core_product": "ring", "budget": "under 50000 INR", "metal": "gold", "stone": null, "occasion": null}}
+- "diamond necklace above $500 for wedding" → {{"core_product": "necklace", "budget": "above $500", "metal": null, "stone": "diamond", "occasion": "wedding"}}
+- "I want to buy a necklace" → {{"core_product": "necklace", "budget": null, "metal": null, "stone": null, "occasion": null}}
 
 User query: "{query}"
 
@@ -48,18 +56,25 @@ Return ONLY the JSON object, no other text."""
             clean = clean.split("\n", 1)[1].rsplit("```", 1)[0].strip()
         extracted = json.loads(clean)
     except (json.JSONDecodeError, Exception):
-        extracted = {"budget": None, "metal": None, "stone": None, "occasion": None}
+        extracted = {"core_product": None, "budget": None, "metal": None, "stone": None, "occasion": None}
 
-    # Merge: prioritize newly extracted values, fallback to existing state values
-    budget = extracted.get("budget") if extracted.get("budget") else state.get("budget")
-    metal = extracted.get("metal") if extracted.get("metal") else state.get("metal")
-    stone = extracted.get("stone") if extracted.get("stone") else state.get("stone")
-    occasion = extracted.get("occasion") if extracted.get("occasion") else state.get("occasion")
+    # Identify if the user is starting a search for a completely new product type
+    new_product_requested = extracted.get("core_product") and state.get("core_product") and extracted.get("core_product") != state.get("core_product")
+
+    # Merge: prioritize newly extracted values, fallback to existing state values (unless starting a new product search)
+    core_product = extracted.get("core_product") if extracted.get("core_product") else state.get("core_product", "jewelry")
+    budget = extracted.get("budget") if extracted.get("budget") else (None if new_product_requested else state.get("budget"))
+    metal = extracted.get("metal") if extracted.get("metal") else (None if new_product_requested else state.get("metal"))
+    stone = extracted.get("stone") if extracted.get("stone") else (None if new_product_requested else state.get("stone"))
+    occasion = extracted.get("occasion") if extracted.get("occasion") else (None if new_product_requested else state.get("occasion"))
+
+    # If the user started a new product search, force a re-clarification by resetting already_asked
+    already_asked = False if new_product_requested else state.get("needs_clarification", False)
 
     # Check what's still missing
     missing = []
     if not budget:
-        missing.append("budget range (e.g., under ₹50,000)")
+        missing.append("budget range AND currency (e.g., under $500 or ₹50,000)")
     if not metal:
         missing.append("preferred metal (e.g., gold, silver, platinum)")
     if not stone:
@@ -68,6 +83,7 @@ Return ONLY the JSON object, no other text."""
         missing.append("occasion (e.g., wedding, daily wear, gift)")
 
     update = {
+        "core_product": core_product,
         "budget": budget,
         "metal": metal,
         "stone": stone,
@@ -89,9 +105,12 @@ Return ONLY the JSON object, no other text."""
         translation_prompt = (
             f"You are a helpful jewelry shopping assistant.\n"
             f"The user wrote this query: '{query}'\n\n"
-            f"Detect the language of the user's query and translate the following message into that exact same language.\n"
-            f"Return ONLY the translated message, with no extra commentary.\n\n"
-            f"Message to translate:\n{english_msg}"
+            f"Detect the spoken language of the user's query (e.g., English, Spanish, French, Hindi).\n"
+            f"CRITICAL: Do not guess the language based on currencies (like INR) or locations. Base it ONLY on the words actually written.\n"
+            f"If the text is written in English (even if it contains 'INR' or 'Rupees'), you MUST reply with the exact English message below, with NO translation.\n"
+            f"If and ONLY if the text is clearly written in a non-English language, translate the message below into that language.\n"
+            f"Return ONLY the final message, with no extra commentary.\n\n"
+            f"Message:\n{english_msg}"
         )
         try:
             localized_msg = generate_response_raw(translation_prompt)

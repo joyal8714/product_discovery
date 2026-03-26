@@ -151,9 +151,14 @@ function buildBotResponse(data) {
     if (data.show_cards && data.search_results && data.search_results.length > 0) {
         html += '<div class="product-cards">';
         data.search_results.forEach(product => {
+            const proxyImgSrc = product.image ? `/proxy-image?url=${encodeURIComponent(product.image)}` : '';
+            const faviconSrc = product.source ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(product.source)}&sz=128` : '';
+            
             html += `
                 <div class="product-card">
-                    ${product.image ? `<img class="product-card-image" src="${escapeHtml(product.image)}" alt="${escapeHtml(product.title || 'Product')}" onerror="this.style.display='none'">` : ''}
+                    <div class="product-card-image-wrapper">
+                        ${proxyImgSrc ? `<img class="product-card-image" src="${proxyImgSrc}" alt="${escapeHtml(product.title || 'Product')}" onerror="this.onerror=null; if('${faviconSrc}'){this.src='${faviconSrc}'; this.classList.add('favicon-fallback')} else {this.style.display='none'}">` : `<div class="product-card-placeholder">💎</div>`}
+                    </div>
                     <div class="product-card-body">
                         <div class="product-card-title">${escapeHtml(product.title || 'Product')}</div>
                         <div class="product-card-meta">
